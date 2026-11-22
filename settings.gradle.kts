@@ -35,3 +35,5 @@ include("ncnn-binding")
 
 include("ncnn-android-jni")
 include("ncnn-jvm-jni")
+
+include("examples:yolov8")

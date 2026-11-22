@@ -136,6 +136,14 @@ net.loadModel(modelBytes)
 
 `Extractor` 也支持按索引输入和输出（`input(0, mat)`、`extract(0)`），并且可以在其 `Net` 打开期间复用。
 
+## 示例
+
+可运行示例位于 `examples/`，不参与发布：
+
+| 示例 | 演示内容 |
+| --- | --- |
+| [`examples/yolov8`](examples/yolov8) | YOLOv8 目标检测：letterbox 预处理、ncnn 推理、按类别 NMS 与标注输出 |
+
 ## 从源码构建
 
 环境要求：

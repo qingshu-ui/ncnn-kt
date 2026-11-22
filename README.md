@@ -140,6 +140,14 @@ net.loadModel(modelBytes)
 Extractors also accept and return inputs by index (`input(0, mat)`, `extract(0)`) and can be reused for
 several inferences while their `Net` is open.
 
+## Examples
+
+Runnable examples live under `examples/` and are not published:
+
+| Example | Demonstrates |
+| --- | --- |
+| [`examples/yolov8`](examples/yolov8) | YOLOv8 detection: letterbox preprocessing, ncnn inference, class-wise NMS and annotated output |
+
 ## Building from source
 
 Requirements:

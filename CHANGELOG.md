@@ -9,8 +9,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
-- `examples/yolov8`: a JVM example that runs a YOLOv8 ncnn export on an image through `ncnn-core`,
-  including letterbox preprocessing, class-wise NMS and an annotated output image.
+- `examples/yolov8`: a Kotlin Multiplatform YOLOv8 detector that uses `ncnn-core` for inference,
+  with common letterbox preprocessing, class-wise NMS, file-free image input, and JVM and
+  Kotlin/Native CLI demos.
 
 ## [1.0.0] - 2026-11-14
 

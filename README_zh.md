@@ -142,7 +142,9 @@ net.loadModel(modelBytes)
 
 | 示例 | 演示内容 |
 | --- | --- |
-| [`examples/yolov8`](examples/yolov8) | YOLOv8 目标检测：letterbox 预处理、ncnn 推理、按类别 NMS 与标注输出 |
+| [`examples/yolov8`](examples/yolov8) | 共享的 Kotlin Multiplatform YOLOv8 检测库：letterbox、ncnn 推理、按类别 NMS |
+| [`examples/yolov8-jvm`](examples/yolov8-jvm) | JVM CLI 示例：使用 ImageIO 与 AWT |
+| [`examples/yolov8-native`](examples/yolov8-native) | Kotlin/Native CLI 示例：零依赖的 PPM 编解码 |
 
 ## 从源码构建
 

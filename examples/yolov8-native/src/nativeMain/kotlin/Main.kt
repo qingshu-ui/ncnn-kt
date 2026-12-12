@@ -1,26 +1,24 @@
-package io.github.qingshu.ncnn_examples.yolov8
+package io.github.qingshu.ncnn_examples.yolov8.native
 
-import java.nio.file.Files
-import java.nio.file.Path
-import java.nio.file.Paths
+import io.github.qingshu.ncnn_examples.yolov8.Detection
+import io.github.qingshu.ncnn_examples.yolov8.YoloV8Detector
+import io.github.qingshu.ncnn_examples.yolov8.demoLabels
+import kotlin.math.abs
+import kotlin.math.roundToInt
 import kotlin.system.exitProcess
-
-/**
- * Class names of the demo model (`slider_yolov8s`) used by this example. It detects the pieces
- * of a slider CAPTCHA. Pass `--labels` for a model trained on different classes.
- */
-private val DEMO_LABELS = listOf("slider", "refresh", "close", "puzzle", "gap")
+import kotlin.time.TimeSource
 
 private const val USAGE = """
-Usage: yolov8 [options]
+Usage: yolov8-native [options]
 
-Runs a YOLOv8 object detection model exported for ncnn on a single image.
+Runs a YOLOv8 object detection model exported for ncnn on a single PPM (P6) image.
+The native demo has no image library dependency; PPM keeps the build free of C graphics code.
 
 Options:
   --param <file>       ncnn .param file (default: tmp/slider_yolov8s.ncnn.param)
   --model <file>       ncnn .bin file (default: tmp/slider_yolov8s.ncnn.bin)
-  --image <file>       input image (default: tmp/20240824163140.jpg)
-  --output <file>      annotated image (default: <image>_yolov8.<extension>)
+  --image <file>       input PPM image (default: tmp/20240824163140.ppm)
+  --output <file>      annotated PPM image (default: <image>_yolov8.ppm)
   --labels <file>      class names, one per line (default: built-in demo labels)
   --conf <0..1>        confidence threshold (default: 0.25)
   --iou <0..1>         NMS IoU threshold (default: 0.45)
@@ -33,8 +31,8 @@ fun main(args: Array<String>) {
     val options = try {
         Options.parse(args)
     } catch (error: IllegalArgumentException) {
-        System.err.println("error: ${error.message}")
-        System.err.println(USAGE)
+        println("error: ${error.message}")
+        println(USAGE)
         exitProcess(2)
     }
     if (options.help) {
@@ -45,10 +43,10 @@ fun main(args: Array<String>) {
 }
 
 private class Options(
-    val param: Path,
-    val model: Path,
-    val image: Path,
-    val output: Path,
+    val param: String,
+    val model: String,
+    val image: String,
+    val output: String,
     val labels: List<String>,
     val confidence: Float,
     val iou: Float,
@@ -57,57 +55,61 @@ private class Options(
     val help: Boolean,
 ) {
     fun run() {
-        val image = YoloV8Image.read(this.image)
+        val image = Ppm.read(this.image)
         println("image: ${this.image} (${image.width}x${image.height})")
 
-        val loadStart = System.nanoTime()
+        val loadStart = TimeSource.Monotonic.markNow()
         val detector = YoloV8Detector.load(param, model, inputSize, inputSize, threads)
-        val loadMillis = (System.nanoTime() - loadStart) / 1_000_000
+        val loadMillis = loadStart.elapsedNow().inWholeMilliseconds
         detector.use {
-            val inferenceStart = System.nanoTime()
+            val inferenceStart = TimeSource.Monotonic.markNow()
             val detections = it.detect(image, confidence, iou)
-            val inferenceMillis = (System.nanoTime() - inferenceStart) / 1_000_000
+            val inferenceMillis = inferenceStart.elapsedNow().inWholeMilliseconds
 
             println("model: loaded in $loadMillis ms, input ${inputSize}x$inputSize, ${it.classCount} classes")
             println("inference: $inferenceMillis ms, detections: ${detections.size}")
             detections.forEachIndexed { index, detection ->
                 println(
-                    "%2d. %-16s %5.2f  x=%7.1f y=%7.1f w=%7.1f h=%7.1f".format(
-                        index + 1,
-                        labelOf(detection),
-                        detection.confidence,
-                        detection.left,
-                        detection.top,
-                        detection.width,
-                        detection.height,
-                    ),
+                    "${(index + 1).toString().padStart(2)}. ${labelOf(detection).padEnd(16)} " +
+                        "${twoDecimals(detection.confidence).padStart(5)}  " +
+                        "x=${oneDecimal(detection.left).padStart(7)} " +
+                        "y=${oneDecimal(detection.top).padStart(7)} " +
+                        "w=${oneDecimal(detection.width).padStart(7)} " +
+                        "h=${oneDecimal(detection.height).padStart(7)}",
                 )
             }
             if (detections.isEmpty()) {
-                println("no detections above confidence %.2f, try --conf 0.1".format(confidence))
+                println("no detections above confidence ${twoDecimals(confidence)}, try --conf 0.1")
             }
 
-            val annotated = YoloV8Image.annotate(image, detections) { detection ->
-                "%s %.0f%%".format(labelOf(detection), detection.confidence * 100f)
+            detections.forEach { detection ->
+                image.drawBox(
+                    left = detection.left,
+                    top = detection.top,
+                    right = detection.right,
+                    bottom = detection.bottom,
+                    color = classColor(detection.classId),
+                )
             }
-            YoloV8Image.write(annotated, output)
-            println("wrote ${output.toAbsolutePath()}")
+            Ppm.write(image, output)
+            println("wrote $output")
+            println("note: the native demo draws boxes only; class names are printed above.")
         }
     }
 
     private fun labelOf(detection: Detection): String = labels.getOrElse(detection.classId) { "class_${detection.classId}" }
 
     companion object {
-        private val DEFAULT_PARAM = Paths.get("tmp", "slider_yolov8s.ncnn.param")
-        private val DEFAULT_MODEL = Paths.get("tmp", "slider_yolov8s.ncnn.bin")
-        private val DEFAULT_IMAGE = Paths.get("tmp", "20240824163140.jpg")
+        private const val DEFAULT_PARAM = "tmp/slider_yolov8s.ncnn.param"
+        private const val DEFAULT_MODEL = "tmp/slider_yolov8s.ncnn.bin"
+        private const val DEFAULT_IMAGE = "tmp/20240824163140.ppm"
 
         fun parse(args: Array<String>): Options {
             var param = DEFAULT_PARAM
             var model = DEFAULT_MODEL
             var image = DEFAULT_IMAGE
-            var output: Path? = null
-            var labels: List<String> = DEMO_LABELS
+            var output: String? = null
+            var labels: List<String> = demoLabels
             var confidence = YoloV8Detector.DEFAULT_CONFIDENCE
             var iou = YoloV8Detector.DEFAULT_IOU
             var threads = 0
@@ -123,11 +125,11 @@ private class Options(
 
             while (index < args.size) {
                 when (val argument = args[index]) {
-                    "--param" -> param = Paths.get(nextValue(argument))
-                    "--model" -> model = Paths.get(nextValue(argument))
-                    "--image" -> image = Paths.get(nextValue(argument))
-                    "--output" -> output = Paths.get(nextValue(argument))
-                    "--labels" -> labels = readLabels(Paths.get(nextValue(argument)))
+                    "--param" -> param = nextValue(argument)
+                    "--model" -> model = nextValue(argument)
+                    "--image" -> image = nextValue(argument)
+                    "--output" -> output = nextValue(argument)
+                    "--labels" -> labels = readLabels(nextValue(argument))
                     "--conf" -> confidence = nextValue(argument).toFloat()
                     "--iou" -> iou = nextValue(argument).toFloat()
                     "--threads" -> threads = nextValue(argument).toInt()
@@ -157,17 +159,30 @@ private class Options(
             )
         }
 
-        private fun readLabels(path: Path): List<String> {
-            require(Files.isRegularFile(path)) { "labels file not found: $path" }
-            return Files.readAllLines(path).map { it.trim() }.filter { it.isNotEmpty() }
+        private fun readLabels(path: String): List<String> {
+            val bytes = readBytes(path)
+            val text = CharArray(bytes.size) { index -> (bytes[index].toInt() and 0xFF).toChar() }.concatToString()
+            return text.split('\n').map { it.trim() }.filter { it.isNotEmpty() }
         }
 
-        private fun defaultOutput(image: Path): Path {
-            val name = image.fileName.toString()
-            val dot = name.lastIndexOf('.')
-            val stem = if (dot > 0) name.substring(0, dot) else name
-            val extension = if (dot > 0) name.substring(dot) else ".png"
-            return image.resolveSibling("${stem}_yolov8$extension")
+        private fun defaultOutput(image: String): String {
+            val slash = image.lastIndexOfAny(charArrayOf('/', '\\'))
+            val dot = image.lastIndexOf('.')
+            return if (dot > slash + 1) {
+                "${image.substring(0, dot)}_yolov8${image.substring(dot)}"
+            } else {
+                "${image}_yolov8.ppm"
+            }
         }
     }
+}
+
+private fun oneDecimal(value: Float): String {
+    val scaled = (value * 10f).roundToInt()
+    return "${scaled / 10}.${abs(scaled % 10)}"
+}
+
+private fun twoDecimals(value: Float): String {
+    val scaled = (value * 100f).roundToInt()
+    return "${scaled / 100}.${abs(scaled % 100).toString().padStart(2, '0')}"
 }

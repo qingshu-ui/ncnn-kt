@@ -3,28 +3,6 @@ package io.github.qingshu.ncnn_examples.yolov8
 import io.github.qingshu.ncnn_core.Mat
 import io.github.qingshu.ncnn_core.Net
 import io.github.qingshu.ncnn_core.PixelFormat
-import java.nio.file.Files
-import java.nio.file.Path
-
-/**
- * One detected object.
- *
- * Coordinates are pixels in the source image, with the origin at the top-left corner.
- */
-data class Detection(
-    val classId: Int,
-    val confidence: Float,
-    val left: Float,
-    val top: Float,
-    val right: Float,
-    val bottom: Float,
-) {
-    val width: Float get() = right - left
-
-    val height: Float get() = bottom - top
-
-    val area: Float get() = width * height
-}
 
 /**
  * Runs a YOLOv8 model exported for ncnn on a single image.
@@ -33,7 +11,9 @@ data class Detection(
  * square RGB input in `0..1` and a single output tensor `[anchors, 4 + classes]` that already
  * contains decoded `cx, cy, w, h` boxes in input pixels followed by sigmoid class scores.
  *
- * The detector owns a [Net] and is not thread-safe. Close it when finished.
+ * This class only depends on `ncnn-core`; feeding pixels in and saving the result are the
+ * responsibility of the platform demo. The detector owns a [Net] and is not thread-safe.
+ * Close it when finished.
  */
 class YoloV8Detector private constructor(
     private val net: Net,
@@ -62,7 +42,7 @@ class YoloV8Detector private constructor(
         require(confidenceThreshold in 0f..1f) { "confidenceThreshold must be in 0..1" }
         require(iouThreshold in 0f..1f) { "iouThreshold must be in 0..1" }
 
-        val input = YoloV8Image.letterbox(image, inputWidth, inputHeight)
+        val input = letterbox(image, inputWidth, inputHeight)
         val output = runInference(input)
         val candidates = decode(output, input, confidenceThreshold)
         return nonMaxSuppression(candidates, iouThreshold)
@@ -84,9 +64,6 @@ class YoloV8Detector private constructor(
         letterbox: Letterbox,
         confidenceThreshold: Float,
     ): List<Detection> {
-        require(output.channels >= 5) {
-            "YOLOv8 output has ${output.channels} channels, expected 4 box values plus at least 1 class"
-        }
         val classCount = output.channels - 4
         detectedClassCount = classCount
         val sourceWidth = letterbox.sourceWidth.toFloat()
@@ -133,27 +110,49 @@ class YoloV8Detector private constructor(
         private val NORMALIZE = floatArrayOf(1f / 255f, 1f / 255f, 1f / 255f)
 
         /**
-         * Loads a YOLOv8 ncnn export.
+         * Loads a YOLOv8 ncnn export from `.param` and `.bin` paths.
          *
          * @param numThreads inference threads; `0` keeps ncnn's default.
          */
         fun load(
-            paramPath: Path,
-            modelPath: Path,
+            paramPath: String,
+            modelPath: String,
             inputWidth: Int = DEFAULT_INPUT_SIZE,
             inputHeight: Int = DEFAULT_INPUT_SIZE,
             numThreads: Int = 0,
+        ): YoloV8Detector = create(inputWidth, inputHeight, numThreads) {
+            loadParam(paramPath)
+            loadModel(modelPath)
+        }
+
+        /**
+         * Loads a YOLOv8 ncnn export already in memory, for example from Android assets or a
+         * bundled resource.
+         */
+        fun load(
+            param: ByteArray,
+            model: ByteArray,
+            inputWidth: Int = DEFAULT_INPUT_SIZE,
+            inputHeight: Int = DEFAULT_INPUT_SIZE,
+            numThreads: Int = 0,
+        ): YoloV8Detector = create(inputWidth, inputHeight, numThreads) {
+            loadParam(param)
+            loadModel(model)
+        }
+
+        private inline fun create(
+            inputWidth: Int,
+            inputHeight: Int,
+            numThreads: Int,
+            load: Net.() -> Unit,
         ): YoloV8Detector {
-            require(Files.isRegularFile(paramPath)) { "model param file not found: $paramPath" }
-            require(Files.isRegularFile(modelPath)) { "model weights file not found: $modelPath" }
             require(inputWidth > 0 && inputHeight > 0) { "input size must be positive" }
             require(numThreads >= 0) { "numThreads must not be negative" }
 
             val net = Net.create()
             try {
                 if (numThreads > 0) net.numThreads = numThreads
-                net.loadParam(paramPath.toString())
-                net.loadModel(modelPath.toString())
+                net.load()
                 return YoloV8Detector(net, inputWidth, inputHeight)
             } catch (throwable: Throwable) {
                 net.close()
@@ -182,7 +181,7 @@ private class RawOutput(
 
     companion object {
         fun from(mat: Mat): RawOutput {
-            val floats = if (mat.elementSize == 4 && mat.elementPack == 1) {
+            val values = if (mat.elementSize == 4 && mat.elementPack == 1) {
                 mat.readFloats()
             } else {
                 mat.convertPacking(1).use { it.readFloats() }
@@ -199,31 +198,10 @@ private class RawOutput(
                 )
             }
             require(channels in 5..1024) { "unexpected YOLOv8 output channel count: $channels" }
-            require(floats.size == anchors * channels) {
-                "output holds ${floats.size} values, expected ${anchors * channels}"
+            require(values.size == anchors * channels) {
+                "output holds ${values.size} values, expected ${anchors * channels}"
             }
-            return RawOutput(anchors, channels, floats, anchorMajor)
+            return RawOutput(anchors, channels, values, anchorMajor)
         }
     }
-}
-
-/** Greedy, class-wise non-maximum suppression. */
-internal fun nonMaxSuppression(candidates: List<Detection>, iouThreshold: Float): List<Detection> {
-    val kept = ArrayList<Detection>()
-    candidates.groupBy { it.classId }.values.forEach { classCandidates ->
-        classCandidates.sortedByDescending { it.confidence }.forEach { candidate ->
-            val overlaps = kept.any { it.classId == candidate.classId && it.iou(candidate) > iouThreshold }
-            if (!overlaps) kept += candidate
-        }
-    }
-    return kept.sortedByDescending { it.confidence }
-}
-
-internal fun Detection.iou(other: Detection): Float {
-    val intersectionWidth = minOf(right, other.right) - maxOf(left, other.left)
-    val intersectionHeight = minOf(bottom, other.bottom) - maxOf(top, other.top)
-    if (intersectionWidth <= 0f || intersectionHeight <= 0f) return 0f
-    val intersection = intersectionWidth * intersectionHeight
-    val union = area + other.area - intersection
-    return if (union <= 0f) 0f else intersection / union
 }

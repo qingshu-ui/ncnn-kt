@@ -1,5 +1,7 @@
-package io.github.qingshu.ncnn_examples.yolov8
+package io.github.qingshu.ncnn_examples.yolov8.jvm
 
+import io.github.qingshu.ncnn_examples.yolov8.Detection
+import io.github.qingshu.ncnn_examples.yolov8.RgbImage
 import java.awt.BasicStroke
 import java.awt.Color
 import java.awt.Font
@@ -8,49 +10,10 @@ import java.awt.image.BufferedImage
 import java.nio.file.Files
 import java.nio.file.Path
 import javax.imageio.ImageIO
-import kotlin.math.min
 import kotlin.math.roundToInt
 
-/** An 8-bit RGB image with three bytes per pixel, stored row by row. */
-class RgbImage(
-    val width: Int,
-    val height: Int,
-    val rgb: ByteArray,
-) {
-    init {
-        require(width > 0 && height > 0) { "image size must be positive, got ${width}x$height" }
-        require(rgb.size == width * height * 3) {
-            "expected ${width * height * 3} RGB bytes for ${width}x$height, got ${rgb.size}"
-        }
-    }
-}
-
-/**
- * A letterboxed copy of an image: it is scaled to fit the network input without changing its
- * aspect ratio and the remaining area is filled with [fill].
- */
-class Letterbox(
-    val sourceWidth: Int,
-    val sourceHeight: Int,
-    val width: Int,
-    val height: Int,
-    val scale: Float,
-    val padX: Int,
-    val padY: Int,
-    val rgb: ByteArray,
-) {
-    /** Converts an x coordinate from the letterboxed image back to the source image. */
-    fun toSourceX(x: Float): Float = (x - padX) / scale
-
-    /** Converts a y coordinate from the letterboxed image back to the source image. */
-    fun toSourceY(y: Float): Float = (y - padY) / scale
-}
-
-/** Image loading, letterboxing, annotation and saving for the example. */
-object YoloV8Image {
-    /** The gray value used by the Ultralytics preprocessing pipeline. */
-    const val PADDING_VALUE: Int = 114
-
+/** Image loading, annotation and saving for the JVM demo, backed by ImageIO and AWT. */
+internal object JvmImages {
     private val PALETTE = arrayOf(
         Color(0xE5, 0x39, 0x35),
         Color(0x43, 0xA0, 0x47),
@@ -85,49 +48,6 @@ object YoloV8Image {
         check(ImageIO.write(image.toBufferedImage(), format, path.toFile())) {
             "no ImageIO writer for format '$format'"
         }
-    }
-
-    /**
-     * Scales [image] to fit [width] x [height] without changing its aspect ratio, fills the rest
-     * with [PADDING_VALUE] and returns the resulting network input.
-     */
-    fun letterbox(
-        image: RgbImage,
-        width: Int,
-        height: Int,
-        fill: Int = PADDING_VALUE,
-    ): Letterbox {
-        require(width > 0 && height > 0) { "target size must be positive, got ${width}x$height" }
-        val scale = min(width.toFloat() / image.width, height.toFloat() / image.height)
-        val scaledWidth = (image.width * scale).roundToInt().coerceIn(1, width)
-        val scaledHeight = (image.height * scale).roundToInt().coerceIn(1, height)
-        val padX = (width - scaledWidth) / 2
-        val padY = (height - scaledHeight) / 2
-
-        val canvas = BufferedImage(width, height, BufferedImage.TYPE_INT_RGB)
-        val graphics = canvas.createGraphics()
-        try {
-            graphics.color = Color(fill, fill, fill)
-            graphics.fillRect(0, 0, width, height)
-            graphics.setRenderingHint(
-                RenderingHints.KEY_INTERPOLATION,
-                RenderingHints.VALUE_INTERPOLATION_BILINEAR,
-            )
-            graphics.setRenderingHint(RenderingHints.KEY_RENDERING, RenderingHints.VALUE_RENDER_QUALITY)
-            graphics.drawImage(image.toBufferedImage(), padX, padY, scaledWidth, scaledHeight, null)
-        } finally {
-            graphics.dispose()
-        }
-        return Letterbox(
-            sourceWidth = image.width,
-            sourceHeight = image.height,
-            width = width,
-            height = height,
-            scale = scale,
-            padX = padX,
-            padY = padY,
-            rgb = canvas.toRgbImage().rgb,
-        )
     }
 
     /** Draws boxes and labels on a copy of [image]. */

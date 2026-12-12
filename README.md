@@ -140,16 +140,6 @@ net.loadModel(modelBytes)
 Extractors also accept and return inputs by index (`input(0, mat)`, `extract(0)`) and can be reused for
 several inferences while their `Net` is open.
 
-## Examples
-
-Runnable examples live under `examples/` and are not published:
-
-| Example | Demonstrates |
-| --- | --- |
-| [`examples/yolov8`](examples/yolov8) | Shared Kotlin Multiplatform YOLOv8 detector: letterbox, ncnn inference, class-wise NMS |
-| [`examples/yolov8-jvm`](examples/yolov8-jvm) | JVM CLI demo using ImageIO and AWT |
-| [`examples/yolov8-native`](examples/yolov8-native) | Kotlin/Native CLI demo using a dependency-free PPM codec |
-
 ## Building from source
 
 Requirements:
